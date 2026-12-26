@@ -8,7 +8,7 @@ interface ResolvedConfig {
   apiKey: string;
   baseUrl: string;
   model: string;
-  fallbackModel?: string;
+  fallbackModels?: string[];
 }
 
 export class LlmServiceError extends Error {
@@ -23,14 +23,14 @@ export class LlmServiceError extends Error {
   }
 }
 
-const DEFAULTS: Record<ProviderId, { baseUrl: string; model: string; fallbackModel?: string }> = {
+const DEFAULTS: Record<ProviderId, { baseUrl: string; model: string; fallbackModels?: string[] }> = {
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini' },
   deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-5' },
   github: {
     baseUrl: 'https://models.github.ai/inference',
     model: 'openai/gpt-4.1',
-    fallbackModel: 'deepseek/DeepSeek-V3-0324',
+    fallbackModels: ['openai/gpt-4.1-mini', 'deepseek/DeepSeek-V3-0324', 'openai/gpt-4o-mini'],
   },
 };
 
@@ -70,7 +70,7 @@ function resolveConfig(): ResolvedConfig {
     apiKey,
     baseUrl: (process.env.LLM_BASE_URL || preset.baseUrl).trim().replace(/\/+$/, ''),
     model: (process.env.LLM_MODEL || preset.model).trim(),
-    fallbackModel: process.env.LLM_MODEL ? undefined : preset.fallbackModel,
+    fallbackModels: process.env.LLM_MODEL ? undefined : preset.fallbackModels,
   };
 }
 
@@ -122,9 +122,10 @@ async function callProvider(cfg: ResolvedConfig, model: string, transcript: stri
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    Accept: 'application/json',
     Authorization: `Bearer ${cfg.apiKey}`,
   };
-  if (cfg.provider === 'github') headers.Accept = 'application/vnd.github+json';
+  if (cfg.provider === 'github') headers['X-GitHub-Api-Version'] = '2022-11-28';
 
   const body: Record<string, unknown> = {
     model,
@@ -135,7 +136,7 @@ async function callProvider(cfg: ResolvedConfig, model: string, transcript: stri
       { role: 'user', content: userPrompt },
     ],
   };
-  if (cfg.provider === 'openai' || cfg.provider === 'deepseek' || model.startsWith('openai/')) {
+  if (cfg.provider === 'openai' || cfg.provider === 'deepseek') {
     body.response_format = { type: 'json_object' };
   }
 
@@ -145,7 +146,9 @@ async function callProvider(cfg: ResolvedConfig, model: string, transcript: stri
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(25_000),
   });
+  const respText = await resp.text();
   if (!resp.ok) {
+    console.error('[llm] upstream error', { provider: cfg.provider, model, status: resp.status, body: respText.slice(0, 300) });
     throw new LlmServiceError(
       resp.status === 429
         ? 'Превышен лимит запросов к языковой модели. Подождите немного и повторите.'
@@ -153,7 +156,13 @@ async function callProvider(cfg: ResolvedConfig, model: string, transcript: stri
       resp.status === 429 ? 429 : 502,
     );
   }
-  const data = (await resp.json()) as { choices?: Array<{ message?: { content?: string } }> };
+  let data: { choices?: Array<{ message?: { content?: string } }> };
+  try {
+    data = JSON.parse(respText) as { choices?: Array<{ message?: { content?: string } }> };
+  } catch {
+    console.error('[llm] non-JSON response', { provider: cfg.provider, model, ct: resp.headers.get('content-type'), body: respText.slice(0, 200) });
+    throw new LlmServiceError('Сервис модели вернул некорректный ответ. Попробуйте повторить запрос.', 502);
+  }
   const text = data.choices?.[0]?.message?.content;
   if (!text) throw new LlmServiceError('Модель вернула пустой ответ. Попробуйте ещё раз.', 502);
   return text;
@@ -163,7 +172,7 @@ export async function summarizeTranscript(
   transcript: string,
 ): Promise<{ result: MeetingSummary; model: string }> {
   const cfg = resolveConfig();
-  const modelsToTry = cfg.fallbackModel ? [cfg.model, cfg.fallbackModel] : [cfg.model];
+  const modelsToTry = cfg.fallbackModels ? [cfg.model, ...cfg.fallbackModels] : [cfg.model];
   let lastError: unknown = null;
 
   for (const model of modelsToTry) {
@@ -172,6 +181,7 @@ export async function summarizeTranscript(
       const parsedJson = extractJsonObject(rawText);
       const validated = MeetingSummarySchema.safeParse(parsedJson);
       if (!validated.success) {
+        console.error('[llm] schema mismatch', { model, issues: validated.error.issues });
         throw new LlmServiceError(
           'Модель вернула ответ в неожиданном формате. Попробуйте повторить запрос.',
           502,
@@ -180,6 +190,7 @@ export async function summarizeTranscript(
       }
       return { result: normalizeSummary(validated.data), model };
     } catch (err) {
+      console.error('[llm] attempt failed', { provider: cfg.provider, model, err: err instanceof Error ? err.message : String(err) });
       lastError = err;
       if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
         lastError = new LlmServiceError(
