@@ -6,7 +6,7 @@
 
 - **Next.js 15 (App Router) + React 19 + TypeScript** — единый проект для интерфейса и серверного API-роута без отдельной конфигурации прокси или CORS.
 - **Zod** — строгая валидация входящего запроса и JSON-ответа языковой модели.
-- **Фронтирные LLM через единый серверный адаптер (`lib/llm.ts`)** — поддержка OpenAI (`gpt-4.1` / `gpt-4.1-mini`), DeepSeek (`deepseek-chat` / `DeepSeek-V3`), Anthropic (`claude-sonnet-4-5`) и GitHub Models.
+- **Фронтирные LLM через единый серверный адаптер (`lib/llm.ts`)** — поддержка OpenAI (`gpt-4.1-mini` / `openai/gpt-oss-120b` через Groq), DeepSeek (`deepseek-chat` / `deepseek-v4.1-flash` через NVIDIA NIM) и Anthropic (`claude-sonnet-4-5`).
 
 ## Локальный запуск
 
@@ -39,9 +39,9 @@ npm run start
 
 | Переменная | Обязательна | Описание |
 | :--- | :--- | :--- |
-| `LLM_PROVIDER` | Нет (по умолчанию автоопределение) | Провайдер: `openai`, `deepseek`, `anthropic` или `github`. |
-| `LLM_API_KEY` | Да (или ключевая переменная провайдера) | API-ключ выбранного провайдера. Также поддерживаются стандартные `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `GITHUB_MODELS_TOKEN`. |
-| `LLM_MODEL` | Нет | Переопределение модели (по умолчанию `gpt-4.1-mini`, `deepseek-chat`, `claude-sonnet-4-5` или `openai/gpt-4.1` для `github`). |
+| `LLM_PROVIDER` | Нет (по умолчанию автоопределение) | Провайдер: `openai`, `deepseek`, `anthropic`, `groq` (OpenAI `gpt-oss-120b`) или `nvidia` (`DeepSeek`). |
+| `LLM_API_KEY` | Да (или ключевая переменная провайдера) | API-ключ выбранного провайдера. Также поддерживаются `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`. |
+| `LLM_MODEL` | Нет | Переопределение модели (по умолчанию `gpt-4.1-mini`, `deepseek-chat`, `claude-sonnet-4-5`, `openai/gpt-oss-120b` или `deepseek-ai/deepseek-v4.1-flash`). |
 | `LLM_BASE_URL` | Нет | Пользовательский базовый URL OpenAI-совместимого API. |
 
 Ключ используется строго на сервере в `app/api/summarize/route.ts` и никогда не передаётся в браузер.

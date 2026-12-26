@@ -1,7 +1,7 @@
 import { buildUserPrompt, SYSTEM_PROMPT } from './prompt';
 import { MeetingSummarySchema, normalizeSummary, type MeetingSummary } from './schema';
 
-export type ProviderId = 'openai' | 'deepseek' | 'anthropic' | 'github';
+export type ProviderId = 'openai' | 'deepseek' | 'anthropic' | 'groq' | 'nvidia';
 
 interface ResolvedConfig {
   provider: ProviderId;
@@ -27,10 +27,15 @@ const DEFAULTS: Record<ProviderId, { baseUrl: string; model: string; fallbackMod
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini' },
   deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-5' },
-  github: {
-    baseUrl: 'https://models.github.ai/inference',
-    model: 'openai/gpt-4.1',
-    fallbackModels: ['openai/gpt-4.1-mini', 'deepseek/DeepSeek-V3-0324', 'openai/gpt-4o-mini'],
+  groq: {
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'openai/gpt-oss-120b',
+    fallbackModels: ['openai/gpt-oss-20b'],
+  },
+  nvidia: {
+    baseUrl: 'https://integrate.api.nvidia.com/v1',
+    model: 'deepseek-ai/deepseek-v4.1-flash',
+    fallbackModels: ['deepseek-ai/deepseek-v3.2'],
   },
 };
 
@@ -45,14 +50,17 @@ function resolveConfig(): ResolvedConfig {
           ? 'deepseek'
           : process.env.ANTHROPIC_API_KEY
             ? 'anthropic'
-            : 'github';
+            : process.env.NVIDIA_API_KEY
+              ? 'nvidia'
+              : 'groq';
 
   const apiKey = (
     process.env.LLM_API_KEY ||
     (provider === 'openai' ? process.env.OPENAI_API_KEY : '') ||
     (provider === 'deepseek' ? process.env.DEEPSEEK_API_KEY : '') ||
     (provider === 'anthropic' ? process.env.ANTHROPIC_API_KEY : '') ||
-    process.env.GITHUB_MODELS_TOKEN ||
+    (provider === 'groq' ? process.env.GROQ_API_KEY : '') ||
+    (provider === 'nvidia' ? process.env.NVIDIA_API_KEY : '') ||
     ''
   ).trim();
 
@@ -125,7 +133,6 @@ async function callProvider(cfg: ResolvedConfig, model: string, transcript: stri
     Accept: 'application/json',
     Authorization: `Bearer ${cfg.apiKey}`,
   };
-  if (cfg.provider === 'github') headers['X-GitHub-Api-Version'] = '2022-11-28';
 
   const body: Record<string, unknown> = {
     model,
@@ -136,7 +143,7 @@ async function callProvider(cfg: ResolvedConfig, model: string, transcript: stri
       { role: 'user', content: userPrompt },
     ],
   };
-  if (cfg.provider === 'openai' || cfg.provider === 'deepseek') {
+  if (cfg.provider === 'openai' || cfg.provider === 'deepseek' || cfg.provider === 'groq') {
     body.response_format = { type: 'json_object' };
   }
 
