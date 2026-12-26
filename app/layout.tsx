@@ -13,6 +13,7 @@ export const metadata: Metadata = {
   title: 'Сводка — резюме и задачи по итогам встречи',
   description:
     'Вставьте расшифровку рабочей встречи, чтобы получить краткое резюме и структурированный список задач без лишних деталей.',
+  icons: { icon: '/icon.svg' },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -1,7 +1,7 @@
 import { buildUserPrompt, SYSTEM_PROMPT } from './prompt';
 import { MeetingSummarySchema, normalizeSummary, type MeetingSummary } from './schema';
 
-export type ProviderId = 'openai' | 'deepseek' | 'anthropic' | 'groq' | 'nvidia';
+export type ProviderId = 'openai' | 'deepseek' | 'anthropic' | 'cloudflare' | 'groq' | 'nvidia';
 
 interface ResolvedConfig {
   provider: ProviderId;
@@ -27,6 +27,11 @@ const DEFAULTS: Record<ProviderId, { baseUrl: string; model: string; fallbackMod
   openai: { baseUrl: 'https://api.openai.com/v1', model: 'gpt-4.1-mini' },
   deepseek: { baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   anthropic: { baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-5' },
+  cloudflare: {
+    baseUrl: '',
+    model: '@cf/openai/gpt-oss-120b',
+    fallbackModels: ['@cf/openai/gpt-oss-20b'],
+  },
   groq: {
     baseUrl: 'https://api.groq.com/openai/v1',
     model: 'openai/gpt-oss-120b',
@@ -50,15 +55,18 @@ function resolveConfig(): ResolvedConfig {
           ? 'deepseek'
           : process.env.ANTHROPIC_API_KEY
             ? 'anthropic'
-            : process.env.NVIDIA_API_KEY
-              ? 'nvidia'
-              : 'groq';
+            : process.env.CLOUDFLARE_ACCOUNT_ID || process.env.CLOUDFLARE_API_TOKEN
+              ? 'cloudflare'
+              : process.env.NVIDIA_API_KEY
+                ? 'nvidia'
+                : 'groq';
 
   const apiKey = (
     process.env.LLM_API_KEY ||
     (provider === 'openai' ? process.env.OPENAI_API_KEY : '') ||
     (provider === 'deepseek' ? process.env.DEEPSEEK_API_KEY : '') ||
     (provider === 'anthropic' ? process.env.ANTHROPIC_API_KEY : '') ||
+    (provider === 'cloudflare' ? process.env.CLOUDFLARE_API_TOKEN : '') ||
     (provider === 'groq' ? process.env.GROQ_API_KEY : '') ||
     (provider === 'nvidia' ? process.env.NVIDIA_API_KEY : '') ||
     ''
@@ -73,10 +81,22 @@ function resolveConfig(): ResolvedConfig {
   }
 
   const preset = DEFAULTS[provider];
+  let baseUrl = (process.env.LLM_BASE_URL || preset.baseUrl).trim().replace(/\/+$/, '');
+  if (provider === 'cloudflare' && !baseUrl) {
+    const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+    if (!accountId) {
+      throw new LlmServiceError(
+        'Сервер не настроен: для Cloudflare Workers AI нужен CLOUDFLARE_ACCOUNT_ID.',
+        503,
+        false,
+      );
+    }
+    baseUrl = `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`;
+  }
   return {
     provider,
     apiKey,
-    baseUrl: (process.env.LLM_BASE_URL || preset.baseUrl).trim().replace(/\/+$/, ''),
+    baseUrl,
     model: (process.env.LLM_MODEL || preset.model).trim(),
     fallbackModels: process.env.LLM_MODEL ? undefined : preset.fallbackModels,
   };
@@ -137,14 +157,22 @@ async function callProvider(cfg: ResolvedConfig, model: string, transcript: stri
   const body: Record<string, unknown> = {
     model,
     temperature: 0.1,
-    max_tokens: 1600,
+    max_tokens: 2800,
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: userPrompt },
     ],
   };
-  if (cfg.provider === 'openai' || cfg.provider === 'deepseek' || cfg.provider === 'groq') {
+  if (
+    cfg.provider === 'openai' ||
+    cfg.provider === 'deepseek' ||
+    cfg.provider === 'cloudflare' ||
+    cfg.provider === 'groq'
+  ) {
     body.response_format = { type: 'json_object' };
+  }
+  if (cfg.provider === 'cloudflare') {
+    body.reasoning_effort = 'low';
   }
 
   const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {

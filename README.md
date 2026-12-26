@@ -6,7 +6,7 @@
 
 - **Next.js 15 (App Router) + React 19 + TypeScript** — единый проект для интерфейса и серверного API-роута без отдельной конфигурации прокси или CORS.
 - **Zod** — строгая валидация входящего запроса и JSON-ответа языковой модели.
-- **Фронтирные LLM через единый серверный адаптер (`lib/llm.ts`)** — поддержка OpenAI (`gpt-4.1-mini` / `openai/gpt-oss-120b` через Groq), DeepSeek (`deepseek-chat` / `deepseek-v4.1-flash` через NVIDIA NIM) и Anthropic (`claude-sonnet-4-5`).
+- **Фронтирные LLM через единый серверный адаптер (`lib/llm.ts`)** — поддержка OpenAI (`gpt-4.1-mini`, а также `openai/gpt-oss-120b` через Cloudflare Workers AI / Groq), DeepSeek (`deepseek-chat` / `deepseek-v4.1-flash`) и Anthropic (`claude-sonnet-4-5`).
 
 ## Локальный запуск
 
@@ -39,9 +39,10 @@ npm run start
 
 | Переменная | Обязательна | Описание |
 | :--- | :--- | :--- |
-| `LLM_PROVIDER` | Нет (по умолчанию автоопределение) | Провайдер: `openai`, `deepseek`, `anthropic`, `groq` (OpenAI `gpt-oss-120b`) или `nvidia` (`DeepSeek`). |
-| `LLM_API_KEY` | Да (или ключевая переменная провайдера) | API-ключ выбранного провайдера. Также поддерживаются `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, `NVIDIA_API_KEY`. |
-| `LLM_MODEL` | Нет | Переопределение модели (по умолчанию `gpt-4.1-mini`, `deepseek-chat`, `claude-sonnet-4-5`, `openai/gpt-oss-120b` или `deepseek-ai/deepseek-v4.1-flash`). |
+| `LLM_PROVIDER` | Нет (по умолчанию автоопределение) | Провайдер: `openai`, `deepseek`, `anthropic`, `cloudflare` (OpenAI `gpt-oss-120b`), `groq` или `nvidia`. |
+| `LLM_API_KEY` | Да (или ключевая переменная провайдера) | API-ключ выбранного провайдера. Также поддерживаются `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `CLOUDFLARE_API_TOKEN`, `GROQ_API_KEY`, `NVIDIA_API_KEY`. |
+| `CLOUDFLARE_ACCOUNT_ID` | Только для `cloudflare` | ID аккаунта Cloudflare для формирования эндпоинта Workers AI (если не задан `LLM_BASE_URL`). |
+| `LLM_MODEL` | Нет | Переопределение модели (по умолчанию `gpt-4.1-mini`, `deepseek-chat`, `claude-sonnet-4-5`, `@cf/openai/gpt-oss-120b`, `openai/gpt-oss-120b` или `deepseek-ai/deepseek-v4.1-flash`). |
 | `LLM_BASE_URL` | Нет | Пользовательский базовый URL OpenAI-совместимого API. |
 
 Ключ используется строго на сервере в `app/api/summarize/route.ts` и никогда не передаётся в браузер.
